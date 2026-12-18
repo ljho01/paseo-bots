@@ -10,6 +10,7 @@ import { Avatar } from "./Avatar";
 import { Composer } from "./chat/Composer";
 import { DriftNotice, type ChatDriftNotice } from "./chat/DriftNotice";
 import { ChatStream } from "./chat/Stream";
+import { messagePalette } from "./chat/messages/palette";
 import { SubagentsTrack } from "./chat/SubagentsTrack";
 import { useAgentStepsLevel } from "./chat/stream/steps-preference";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
@@ -103,7 +104,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
   useEffect(() => { takeBookmarkReveal(host.key, bot.id, chatId); }, [host.key, bot.id, chatId]);
   const [findOpen, setFindOpen] = useState(false);
   const draftStore = useDraftStore();
-  const [stepsLevel, setStepsLevel] = useAgentStepsLevel();
+  const [stepsLevel] = useAgentStepsLevel();
   useEffect(() => setFindOpen(false), [chatId]);
   // ⌘F / Ctrl+F finds in the open chat on the desktop.
   useEffect(() => (canFind ? listenForFind(() => setFindOpen(true)) : undefined), [canFind]);
@@ -118,8 +119,10 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
     else { requestBookmarkReveal(bookmark); onOpenChat(bookmark.chatId); }
   };
 
+  // Bot chats read like a messenger; Paseo's own chat view (menu option) keeps every step.
+  const palette = messagePalette(colors);
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
+    <View style={{ flex: 1, backgroundColor: useNative ? colors.surface0 : palette.background }}>
       <Header
         colors={colors}
         hostHeader={hostHeader}
@@ -152,6 +155,8 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
           onBookmark={saved.ready ? (row, keep) => void saved.change({ botId: bot.id, hostId: host.key, chatId, rowKey: row.key, role: row.kind, chatTitle: title.slice(0, 200), messageAt: row.timestamp, createdAt: new Date().toISOString() }, keep) : undefined}
           revealBookmark={revealBookmark} onRevealComplete={() => setRevealBookmark(null)}
           stepsLevel={stepsLevel}
+          variant="messages"
+          botName={bot.name}
           {...(host.isLocal ? { botId: bot.id } : {})} />
       )}
       {chatId !== null ? (
@@ -175,8 +180,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         draftOverride={draftOverride}
         onDraftOverride={onDraftOverride}
         onConfigureChat={onConfigureChat}
-        stepsLevel={stepsLevel}
-        onStepsLevelChange={setStepsLevel}
+        variant="messages"
         running={running}
         layout={layout}
         keyboardOpen={keyboardOpen}

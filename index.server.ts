@@ -72,7 +72,10 @@ import {
   skillWriteRpc,
   systemPromptRpc,
   uploadRpc,
+  chatImageRpc,
+  chatVisualRpc,
 } from "./shared/rpc";
+import { readChatImage, readChatVisual } from "./server/chat-media";
 
 export default function contribute(server: PluginServerContext) {
   try {
@@ -110,6 +113,8 @@ export default function contribute(server: PluginServerContext) {
   // Every handler and hook receives the plugin's Paseo API; features that start chats need it.
   const attach = ({ paseo }: PluginHandlerContext) => host.attach(paseo);
 
+  server.handle(chatImageRpc, ({ path }) => readChatImage(path));
+  server.handle(chatVisualRpc, ({ agentId, path }) => readChatVisual(agentId, path));
   server.handle(helloRpc, (_input, context) => {
     attach(context);
     return { scheduler: scheduler.running };

@@ -83,6 +83,8 @@ export interface StreamLayoutItem {
   /** Assistant rows drop their bottom padding when a footer follows. */
   compactBottom: boolean;
   footer: TurnFooterInfo | null;
+  /** Set by the messenger layout (messages/model.ts): side, grouping, time stamp, receipt. */
+  bubble?: import("../messages/model").BubbleMeta;
 }
 
 export interface StreamLayout {
@@ -594,7 +596,7 @@ export function retainLayout(previous: StreamLayout | null, next: StreamLayout):
       return item;
     }
     const row = old.row === item.row || (old.row.kind === item.row.kind && shallowEqual(old.row, item.row)) ? old.row : item.row;
-    const same = row === old.row && old.gapBelow === item.gapBelow && old.compactBottom === item.compactBottom && sameFooter(old.footer, item.footer);
+    const same = row === old.row && old.gapBelow === item.gapBelow && old.compactBottom === item.compactBottom && sameFooter(old.footer, item.footer) && JSON.stringify(old.bubble ?? null) === JSON.stringify(item.bubble ?? null);
     const kept = same ? old : { ...item, row };
     if (kept !== previous.items[index]) changed = true;
     return kept;

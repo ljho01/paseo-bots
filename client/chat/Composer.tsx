@@ -78,6 +78,7 @@ import { useSendBehavior } from "./composer/storage";
 import { tooltip } from "../ui/Tooltip";
 import { useStrings } from "../i18n";
 import { chatStrings, chatText } from "../i18n/chat";
+import { messagePalette } from "./messages/palette";
 
 type Colors = PluginTheme["colors"];
 type Permission = PaseoAgent["pendingPermissions"][number];
@@ -111,6 +112,8 @@ interface ComposerProps {
   forkId?: string;
   onOpenInPaseo?(): void;
   onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
+  /** `"messages"`: a messenger's input bar (round +, pill field, blue send) without agent controls. */
+  variant?: "card" | "messages";
 }
 
 /** One composer per chat, so each chat keeps its own draft, height and queue. */
@@ -156,8 +159,11 @@ function ChatComposer({
   onOpenDictation,
   onOpenInPaseo,
   onClientCommand,
+  variant = "card",
   draftKey,
 }: ComposerProps & { draftKey: string }) {
+  const messages = variant === "messages";
+  const palette = messagePalette(colors);
   const t = useStrings(chatStrings);
   const toast = useToast();
   const menu = useMenu();
@@ -263,7 +269,7 @@ function ChatComposer({
 
   // ------------------------------------------------------------ input
 
-  const minHeight = web ? MIN_INPUT_HEIGHT_WEB : MIN_INPUT_HEIGHT_NATIVE;
+  const minHeight = messages ? Math.round(content() * 1.4) : web ? MIN_INPUT_HEIGHT_WEB : MIN_INPUT_HEIGHT_NATIVE;
   const inputHeight = useInputHeight(inputRef, text, minHeight, resolveMaxInputHeight(windowHeight), content());
   const focusInput = () => {
     if (web) focusWithRetries(() => domNode(inputRef.current));
@@ -732,7 +738,9 @@ function ChatComposer({
   const webInputStyle = web ? ({ lineHeight: content() * 1.4, outlineStyle: "none", outlineWidth: 0 } as object) : null;
 
   return (
-    <View ref={outerRef} collapsable={false} style={{ width: "100%", minHeight: 75, alignItems: "center", paddingHorizontal: 16, paddingBottom: 16 + bottomInset, flexShrink: 1 }}>
+    <View ref={outerRef} collapsable={false} style={messages
+      ? { width: "100%", alignItems: "center", paddingHorizontal: layout.compact ? 8 : 16, paddingTop: 8, paddingBottom: (layout.compact ? 8 : 14) + bottomInset, flexShrink: 1, backgroundColor: palette.background }
+      : { width: "100%", minHeight: 75, alignItems: "center", paddingHorizontal: 16, paddingBottom: 16 + bottomInset, flexShrink: 1 }}>
       <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, gap: 12, flexShrink: 1 }}>
         {queue.length > 0 ? (
           <View style={{ gap: 8 }}>
@@ -759,6 +767,73 @@ function ChatComposer({
               onSelect={selectCommand}
             />
           ) : null}
+          {messages ? (
+            <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}>
+              <Pressable
+                ref={attachRef}
+                accessibilityRole="button"
+                accessibilityLabel={t("composer.addAttachment")}
+                {...tooltip(t("composer.addAttachment"))}
+                disabled={!host.api || creationPending}
+                onPress={() => void openAttachMenu()}
+                style={{ width: 34, height: 34, borderRadius: 17, alignItems: "center", justifyContent: "center", backgroundColor: palette.incoming, opacity: !host.api || creationPending ? 0.5 : 1 }}
+              >
+                <Icon name="Plus" size={19} color={palette.meta} />
+              </Pressable>
+              <View testID="messages-field" style={{ flex: 1, minHeight: 34, borderWidth: 1, borderColor: palette.fieldBorder, borderRadius: 18, backgroundColor: palette.field, paddingLeft: 14, paddingRight: 3, paddingVertical: 3, gap: 6 }}>
+                {attachments.length > 0 || pending.length > 0 ? (
+                  <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, paddingTop: 6, paddingRight: 8 }}>
+                    {attachments.map((attachment) => (
+                      <AttachmentPill key={attachment.id} colors={colors} attachment={attachment} alwaysShowRemove={!web || layout.compact} disabled={processing} onRemove={() => updateAttachments((current) => current.filter((entry) => entry.id !== attachment.id))} />
+                    ))}
+                    {pending.map((entry) => <PendingAttachmentPill key={entry.id} colors={colors} name={entry.name} />)}
+                  </View>
+                ) : null}
+                <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 6 }}>
+                  <TextInput
+                    ref={inputRef}
+                    accessibilityLabel={t("composer.messageBot", { name: bot.name })}
+                    value={text}
+                    onChangeText={updateText}
+                    onSelectionChange={(event) => setCursor(event.nativeEvent.selection.end)}
+                    onFocus={() => setInputFocused(true)}
+                    onBlur={() => setInputFocused(false)}
+                    placeholder={agentId ? "iMessage" : t("composer.messageBot", { name: bot.name })}
+                    placeholderTextColor={palette.meta}
+                    multiline
+                    scrollEnabled={inputHeight.scrollEnabled}
+                    editable={!!host.api && !creationPending}
+                    onKeyPress={onKeyPress}
+                    style={[
+                      { flex: 1, color: palette.dark ? "#FFFFFF" : "#000000", fontSize: content(), fontWeight: "normal", padding: 0, marginVertical: 3, textAlignVertical: "top" },
+                      webInputStyle,
+                      inputHeight.style,
+                    ]}
+                  />
+                  {primary === "send" && (hasContent || loading) ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={submitLabel ? t(submitLabel) : submitAccessibilityLabel({ canPressLoading, behavior, running })}
+                      {...tooltip(submitLabel ? t(submitLabel) : "")}
+                      disabled={sendDisabled}
+                      onPress={canPressLoading ? () => void stop() : defaultAction}
+                      style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: palette.outgoing, opacity: sendDisabled ? 0.5 : 1 }}
+                    >
+                      {loading ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Icon name="ArrowUp" size={18} color="#FFFFFF" />}
+                    </Pressable>
+                  ) : primary === "active" && canInterrupt ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={stopping ? t("composer.cancelingAgent") : t("composer.stopAgent")} {...tooltip(t("composer.stopAgent"))} disabled={stopping} onPress={() => void stop()} style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: palette.dark ? "#3A3A3C" : "#E5E5EA" }}>
+                      {stopping ? <ActivityIndicator size="small" color={palette.meta} /> : <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: palette.dark ? "#FFFFFF" : "#000000" }} />}
+                    </Pressable>
+                  ) : onOpenDictation && agentId === null && !loading ? (
+                    <Pressable accessibilityRole="button" accessibilityLabel={t("composer.openDictation")} {...tooltip(t("composer.openDictation"))} disabled={!host.api} onPress={() => void openDictation()} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
+                      <Icon name="Mic" size={18} color={palette.meta} />
+                    </Pressable>
+                  ) : <View style={{ width: 4, height: 28 }} />}
+                </View>
+              </View>
+            </View>
+          ) : (
           <View
             style={{
               flexShrink: 1,
@@ -866,6 +941,7 @@ function ChatComposer({
               </View>
             </View>
           </View>
+          )}
         </View>
       </View>
       {pasting ? (

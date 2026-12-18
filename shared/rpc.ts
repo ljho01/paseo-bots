@@ -429,3 +429,17 @@ export const chatConfigureRpc = defineRpc({
 });
 
 export type ChatConfigPatch = Omit<z.infer<typeof chatConfigureRpc.input>, "agentId">;
+
+/** An image a reply shows (a screenshot saved on the bot's host), as base64. */
+export const chatImageRpc = defineRpc({
+  name: "bots.chat.image",
+  input: z.object({ path: z.string().min(2).max(4096) }),
+  output: z.object({ data: z.string(), mimeType: z.string() }),
+});
+
+/** A visualize fragment a reply points to, from the agent's own visualization folder. */
+export const chatVisualRpc = defineRpc({
+  name: "bots.chat.visual",
+  input: z.object({ agentId: z.string().regex(/^[a-zA-Z0-9_-]+$/), path: z.string().min(2).max(4096) }),
+  output: z.object({ html: z.string() }),
+});

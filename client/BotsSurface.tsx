@@ -136,8 +136,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const viewKey = "@paseo-bots:native-chat";
   const nativeChat = useSyncExternalStore(
     (listener) => device.subscribe(listener),
-    () => device.readItemSync(viewKey) !== "false",
-    () => true,
+    () => device.readItemSync(viewKey) === "true",
+    () => false,
   );
   const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), forkId: params.forkId, ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
   const initialPanel = () => ({ open: screen === "bot-settings" || screen === "bot-section" || (!layout.compact && params.panel === "open"), section: botSectionTitle(params.section) ? params.section as SectionId : null });

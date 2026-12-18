@@ -35,6 +35,8 @@ import { tooltip } from "../ui/Tooltip";
 import { scrollWebListToEnd, settleWebListAtEnd, watchWebListSize } from "../web";
 import { useStrings } from "../i18n";
 import { chatStrings } from "../i18n/chat";
+import { layoutMessages } from "./messages/model";
+import { MessageRow, messagePalette, TypingBubble, type MessagePalette } from "./messages/Bubbles";
 
 type Colors = PluginTheme["colors"];
 
@@ -94,6 +96,10 @@ export interface ChatStreamProps {
   onRevealComplete?(): void;
   /** How much of each turn's thoughts and tool calls to display. Defaults to `"standard"`. */
   stepsLevel?: AgentStepsLevel;
+  /** `"messages"` draws the chat as a messenger: bubbles, final replies only, a typing indicator. */
+  variant?: "stream" | "messages";
+  /** The bot's name, for the typing indicator. */
+  botName?: string;
 }
 
 /** Whether a turn is running, as the stream shows it. */
@@ -101,7 +107,10 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL }: ChatStreamProps) {
+export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL, variant = "stream", botName = "" }: ChatStreamProps) {
+  const messages = variant === "messages";
+  const palette = messagePalette(colors);
+  const background = messages ? palette.background : colors.surface0;
   const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
@@ -116,11 +125,14 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   const scrollRetry = useRef<{ timer: ReturnType<typeof setTimeout> | null; attempts: number }>({ timer: null, attempts: 0 });
   useEffect(() => () => { if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer); }, []);
   const previousLayout = useRef<StreamLayout | null>(null);
+  const startedAt = chat.agent?.activeTurn?.startedAt ? Date.parse(chat.agent.activeTurn.startedAt) : null;
   const layout = useMemo(() => {
-    const next = retainLayout(previousLayout.current, layoutStream(applyAgentStepsLevel(buildRows(chat.entries as unknown as StreamEntry[], running), stepsLevel), running));
+    const rows = buildRows(chat.entries as unknown as StreamEntry[], running);
+    const fresh = messages ? layoutMessages(rows, { running, startedAt: Number.isFinite(startedAt) ? startedAt : null }) : layoutStream(applyAgentStepsLevel(rows, stepsLevel), running);
+    const next = retainLayout(previousLayout.current, fresh);
     previousLayout.current = next;
     return next;
-  }, [chat.entries, running, stepsLevel]);
+  }, [chat.entries, running, stepsLevel, messages, startedAt]);
   const data = useMemo(() => (inverted ? [...layout.items].reverse() : layout.items), [layout.items, inverted]);
   const permissions = chat.agent?.pendingPermissions ?? [];
   const cwd = chat.agent?.cwd;
@@ -380,11 +392,16 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   }, [running, voice, latestCopy]);
   useEffect(() => () => stopSpeaking(), []);
 
-  const renderItem = useCallback(({ item }: ListRenderItemInfo<StreamLayoutItem>) => <StreamItem item={item} context={context} typeVersion={typeVersion} />, [context, typeVersion]);
+  const renderItem = useCallback(
+    ({ item }: ListRenderItemInfo<StreamLayoutItem>) => (messages ? <MessageItem item={item} context={context} palette={palette} typeVersion={typeVersion} /> : <StreamItem item={item} context={context} typeVersion={typeVersion} />),
+    [context, typeVersion, messages, palette],
+  );
 
   const auxiliary = (
     <View>
-      {running ? (
+      {messages ? (
+        running || waitingOn > 0 ? <TypingBubble palette={palette} name={botName} compact={compact} /> : <View style={{ height: 10 }} />
+      ) : running ? (
         <WorkingIndicator colors={colors} startedAt={chat.agent?.activeTurn?.startedAt} />
       ) : (
         <>
@@ -414,7 +431,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
 
   return (
     <View
-      style={{ flex: 1, backgroundColor: colors.surface0 }}
+      style={{ flex: 1, backgroundColor: background }}
       {...(platform === "web" ? {
         onWheel: stopInitialFollow,
         onTouchStart: stopInitialFollow,
@@ -478,7 +495,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       {chat.error && !chat.loading ? <SyncErrorCallout colors={colors} retrying={chat.retrying} onRetry={chat.retry} /> : null}
       {chat.agent?.archivedAt ? <ArchivedCallout colors={colors} compact={compact} /> : null}
       {chat.loading || (!inverted && hadLoadingSpinner.current && !webRevealed && hasData) ? (
-        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.surface0, alignItems: "center", justifyContent: "center", zIndex: 40 }}>
+        <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: background, alignItems: "center", justifyContent: "center", zIndex: 40 }}>
           <ActivityIndicator size="large" color={colors.foregroundMuted} />
         </View>
       ) : null}
@@ -497,6 +514,10 @@ const StreamItem = memo(function StreamItem({ item, context, typeVersion }: { it
       {item.footer ? <CompletedTurnFooter colors={context.colors} footer={item.footer} voice={context.voice} /> : null}
     </>
   );
+});
+
+const MessageItem = memo(function MessageItem({ item, context, palette, typeVersion }: { item: StreamLayoutItem; context: RowContext; palette: MessagePalette; typeVersion: number }) {
+  return <MessageRow key={typeVersion} item={item} context={context} palette={palette} />;
 });
 
 /** view.tsx scroll-to-bottom: 48 round surface2 button with ChevronDown 24, fading in and out. */

@@ -107,6 +107,7 @@ interface ComposerProps {
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
   onStart(message: OutgoingMessage): Promise<void>;
+  onOpenDictation?(): Promise<void>;
   forkId?: string;
   onOpenInPaseo?(): void;
   onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
@@ -152,6 +153,7 @@ function ChatComposer({
   stepsLevel,
   onStepsLevelChange,
   onStart,
+  onOpenDictation,
   onOpenInPaseo,
   onClientCommand,
   draftKey,
@@ -414,6 +416,20 @@ function ChatComposer({
   const errorMessage = (error: unknown) => (error instanceof Error && error.message ? error.message : t("composer.failedToSend"));
 
   // composer/submit.ts: clear at once so typing can continue, put everything back on failure.
+  // AgentChat needs an agent ID. Prepare it only on request, without sending
+  // a placeholder turn or switching away from a draft with text or files.
+  const openDictation = async () => {
+    if (!onOpenDictation || loadingRef.current || !host.api || isDraftCreationPending(drafts, draftKey)) return;
+    setSendError(null);
+    try {
+      await drafts.load();
+      if (!mounted.current || loadingRef.current || latest.current.text || latest.current.attachments.length || drafts.get(draftKey)) return;
+      await onOpenDictation();
+    } catch (error) {
+      if (mounted.current) setSendError(errorMessage(error));
+    }
+  };
+
   const send = async () => {
     if (agentId === null && (isDraftCreationPending(drafts, draftKey) || isDraftAttachmentPending(drafts, draftKey))) return;
     const message = { text: text.trim(), attachments };
@@ -784,7 +800,7 @@ function ChatComposer({
               placeholderTextColor={placeholderColor(colors)}
               multiline
               scrollEnabled={inputHeight.scrollEnabled}
-              editable={!!host.api}
+              editable={!!host.api && !creationPending}
               onKeyPress={onKeyPress}
               style={[
                 { flexShrink: 1, width: "100%", color: colors.foreground, fontSize: content(), fontWeight: "normal", padding: 0, textAlignVertical: "top" },
@@ -820,6 +836,18 @@ function ChatComposer({
                       glyphSize={layout.compact ? 16 : buttonIconSize}
                     />
                   </View>
+                ) : null}
+                {onOpenDictation && agentId === null && !text && !hasAttachments && !loading ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    accessibilityLabel={t("composer.openDictation")}
+                    {...tooltip(t("composer.openDictation"))}
+                    disabled={!host.api}
+                    onPress={() => void openDictation()}
+                    style={{ width: web ? 32 : 44, height: web ? 28 : 36, alignItems: "center", justifyContent: "center" }}
+                  >
+                    <Icon name="Mic" size={buttonIconSize} color={colors.foreground} />
+                  </Pressable>
                 ) : null}
                 {primary === "send" ? (
                   <RoundButton

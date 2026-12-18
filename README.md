@@ -1,3 +1,15 @@
+## Torx fork · Paseo dictation
+
+This branch is based on Paseo Bots 0.7.0. It uses Paseo’s full chat controls by default on clients with [AgentChat](https://paseo.sh/docs/plugins/reference#agent-chat). Audio, permissions, and transcription follow the host app’s settings.
+
+- In an existing bot conversation, use the usual Paseo microphone.
+- In an empty new draft, press the microphone to prepare a bot session without sending a message. Then press Paseo’s microphone to dictate. This can leave an empty chat if you cancel. Trigger-based playbooks need a typed first message because Bots selects them when creating the session.
+- The button stays hidden while the draft contains text or attachments. Older clients keep the Bots editor. To return to that editor and its device-local drafts, turn off **Use Paseo chat on this device** in the bot list options.
+
+For local development, use `npm ci`, `npm run typecheck`, and `npm test`. Install the checkout by absolute path under the original plugin ID. Once installed, use `paseo plugin reload paseo-bots` to load changes. The upstream instructions below refer to the original distribution.
+
+---
+
 <p align="center">
   <img src="https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/01-crew.png" width="900" alt="A crew of five bots inside Paseo">
 </p>

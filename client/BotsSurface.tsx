@@ -136,8 +136,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const viewKey = "@paseo-bots:native-chat";
   const nativeChat = useSyncExternalStore(
     (listener) => device.subscribe(listener),
-    () => device.readItemSync(viewKey) === "true",
-    () => false,
+    () => device.readItemSync(viewKey) !== "false",
+    () => true,
   );
   const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), forkId: params.forkId, ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
   const initialPanel = () => ({ open: screen === "bot-settings" || screen === "bot-section" || (!layout.compact && params.panel === "open"), section: botSectionTitle(params.section) ? params.section as SectionId : null });
@@ -1202,7 +1202,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     };
   }, [selection.chatId, bot, chat.agent, providers.data]);
 
-  const start = async (message: OutgoingMessage, title?: string) => {
+  const start = async (message: OutgoingMessage | null, title?: string) => {
     if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
     const effectiveBot = applyDraftOverrideToBot(bot, draftOverride);
     const release = beginDraftCreation(composerDrafts, composerDraftKey(host.key, bot.id, null, selection.forkId));
@@ -1210,7 +1210,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       // The bot's folder holds its memory and skills even when it works elsewhere.
       const home = await ensureHome({ botId: bot.id });
       const placement = effectiveBot.cwd ? { path: effectiveBot.cwd, projectRoot: null } : { path: home.path, projectRoot: home.root };
-      const { systemPrompt } = await compose({ bot: effectiveBot, local: host.isLocal, message: message.text });
+      const { systemPrompt } = await compose({ bot: effectiveBot, local: host.isLocal, message: message?.text });
       // The plugin's tools and connected apps go through this host's relay, so only bots here get them.
       const agentId = newUuid();
       const plugin = host.isLocal ? await mountServers({ botId: effectiveBot.id, agentId }) : {};
@@ -1220,12 +1220,14 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
         ...(host.isLocal ? { agentId } : {}),
         plugin,
         placement,
-        prompt: message.text,
         title,
         systemPrompt,
-        images: message.images,
-        attachments: message.attachments,
-        clientMessageId: message.messageId,
+        ...(message && {
+          prompt: message.text,
+          images: message.images,
+          attachments: message.attachments,
+          clientMessageId: message.messageId,
+        }),
       });
       void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "all-workspaces", host.key] });
       await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
@@ -1292,6 +1294,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onBotMenu={onBotMenu}
       onTogglePanel={onTogglePanel}
       onStart={start}
+      onOpenDictation={!selection.prompt && !selection.forkId ? () => start(null) : undefined}
       providerEntry={providerEntry}
       draftOverride={draftOverride}
       onDraftOverride={(patch) => setDraftOverride((current) => ({ ...current, ...patch }))}

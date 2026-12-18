@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { startBotChat, type ChatApi } from "../shared/chat";
-import { EMPTY_LIBRARY } from "../shared/bot";
+import { BOT_LABEL, EMPTY_LIBRARY } from "../shared/bot";
 import { makeBot } from "./helpers";
 
 function fixture(background: boolean) {
@@ -10,7 +10,7 @@ function fixture(background: boolean) {
     refresh: async () => snapshot,
     setTitle: vi.fn(),
     archive: vi.fn(),
-    agents: { create: vi.fn(async () => ({ id: "chat" })) },
+    agents: { create: vi.fn(async (_options: { labels: Record<string, string> }) => ({ id: "chat" })) },
   };
   const api = {
     projects: { list: async () => ({ projects: [snapshot] }) },
@@ -18,10 +18,22 @@ function fixture(background: boolean) {
     providers: { snapshot: async () => ({ entries: [] }) },
   } satisfies ChatApi;
   const start = () => startBotChat(api, { bot: makeBot({ model: "model" }), library: EMPTY_LIBRARY, placement: { path: "/bots/inbox", projectRoot: "/bots" }, prompt: "Hello", systemPrompt: "Help" });
-  return { api, start };
+  return { api, start, create: handle.agents.create };
 }
 
 describe("bot chat placement", () => {
+  it("prepares a bot agent for dictation with no initial turn", async () => {
+    const { api, create } = fixture(true);
+    const bot = makeBot({ model: "model" });
+    const id = await startBotChat(api, { bot, library: EMPTY_LIBRARY, placement: { path: "/bots/inbox", projectRoot: "/bots" }, systemPrompt: "Help" });
+    expect(id).toBe("chat");
+    expect(create).toHaveBeenCalledTimes(1);
+    const [options] = create.mock.calls[0]!;
+    expect(options).not.toHaveProperty("prompt");
+    expect(options).not.toHaveProperty("clientMessageId");
+    expect(options.labels[BOT_LABEL]).toBe(bot.id);
+  });
+
   it("creates a background workspace instead of reusing an older visible workspace", async () => {
     const { api, start } = fixture(false);
     expect(await start()).toBe("chat");

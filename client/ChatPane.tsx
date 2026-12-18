@@ -51,6 +51,7 @@ export interface ChatPaneProps {
   onTogglePanel(): void;
   /** Creates the chat with its first message. */
   onStart(message: OutgoingMessage): Promise<void>;
+  onOpenDictation?(): Promise<void>;
   /** Provider catalog entry for this chat's provider (models, thinking options, modes). */
   providerEntry?: ProviderCatalogEntry | null;
   /** Unsent per-draft overrides when `chatId === null`. */
@@ -86,13 +87,14 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onOpenDictation, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
   const title = chatId ? displayTitle(chat.agent?.title) : t("chat.newChat");
-  const useNative = nativeChat && host.online && typeof AgentChat === "function" && !!chatId;
+  const nativeAvailable = nativeChat && host.online && typeof AgentChat === "function";
+  const useNative = nativeAvailable && !!chatId;
   const canFind = !useNative && chatId !== null && !empty;
   const toast = useToast();
   const saved = useMessageBookmarks(bot.id, host.key, chatId);
@@ -133,7 +135,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         onFind={canFind ? () => setFindOpen((open) => !open) : undefined}
         onBookmarks={useNative ? undefined : () => setBookmarksOpen(true)}
       />
-      {useNative ? <AgentChat testID="bots-paseo-chat" key={chatId} agentId={chatId} hostId={host.key} /> : <>
+      {useNative ? <AgentChat testID="bots-paseo-chat" key={chatId} agentId={chatId} hostId={host.key} composer={{ controls: "all" }} /> : <>
       {chatId === null || (empty && !revealBookmark) ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}>
           <Avatar avatar={bot.avatar} size={56} />
@@ -179,6 +181,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         layout={layout}
         keyboardOpen={keyboardOpen}
         onStart={onStart}
+        onOpenDictation={nativeAvailable && !chatId ? onOpenDictation : undefined}
         forkId={forkId}
         onOpenInPaseo={onOpenInPaseo}
         onClientCommand={onClientCommand}

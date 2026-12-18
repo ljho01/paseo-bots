@@ -103,7 +103,7 @@ interface WorkspaceHandle {
       config: ReturnType<typeof buildAgentConfig>;
       labels: Record<string, string>;
       metadata?: ChatMetadata;
-      prompt: string;
+      prompt?: string;
       title?: string;
       images?: { data: string; mimeType: string }[];
       attachments?: WireAttachment[];
@@ -186,7 +186,8 @@ export interface StartChatInput {
   /** The plugin's servers for this chat (tools, connected apps), from the relay on the bot's host. */
   plugin?: PluginServers;
   placement: BotPlacement;
-  prompt: string;
+  /** Omit to open the host composer before sending the first message. */
+  prompt?: string;
   systemPrompt: string;
   /** Defaults to Paseo's own title derived from the prompt. */
   title?: string;
@@ -250,7 +251,7 @@ export async function startBotChat(api: ChatApi, input: StartChatInput): Promise
     config: buildAgentConfig(bot, input.library, model, input.systemPrompt, input.plugin),
     labels: { [BOT_LABEL]: bot.id, [SETUP_LABEL]: botSetupFingerprint(bot), ...input.labels },
     ...(input.metadata ? { metadata: input.metadata } : {}),
-    prompt: input.prompt,
+    ...(input.prompt !== undefined ? { prompt: input.prompt } : {}),
     ...(input.title ? { title: input.title.slice(0, MAX_TITLE_CHARS) } : {}),
     ...(input.images?.length ? { images: input.images } : {}),
     ...(input.attachments?.length ? { attachments: input.attachments } : {}),

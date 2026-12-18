@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@getpaseo/plugin/client", () => ({
   usePaseo: () => state.paseo,
   useRpc: () => vi.fn(),
-  useSettings: () => ({ status: "ready", values: {} }),
+  useSettings: () => ({ status: "ready", revision: "1", values: { items: {} } }),
 }));
 
 vi.mock("@getpaseo/plugin/client/ui", async () => {
@@ -102,6 +102,7 @@ async function mountComposer(options: {
   agentId?: string | null;
   running?: boolean;
   onStart?: () => Promise<void>;
+  onOpenDictation?: () => Promise<void>;
   onClientCommand?: (kind: ClientSlashCommandKind) => void | Promise<void>;
 } = {}) {
   const sendMock = vi.fn(async () => {});
@@ -147,6 +148,7 @@ async function mountComposer(options: {
         onOpenInPaseo={options.onOpenInPaseo}
         keyboardOpen={false}
         onStart={onStart}
+        onOpenDictation={options.onOpenDictation}
         onClientCommand={onClientCommand}
       />,
     );
@@ -350,4 +352,33 @@ it("keeps attachment navigation out of an unsent mobile draft", async () => {
   await mountComposer({ platform: "ios", agentId: null, onOpenInPaseo: vi.fn() });
   await act(async () => root!.root.findByProps({ accessibilityLabel: "Add attachment" }).props.onPress());
   expect(state.menu.mock.calls.at(-1)?.[0].entries.map((item: { label: string }) => item.label)).toEqual(["Paste text"]);
+});
+
+describe("First-message dictation", () => {
+  const microphones = () => root!.root.findAllByProps({ accessibilityLabel: "Open Paseo chat for dictation" });
+
+  it.each(["ios", "web"] as const)("opens the host composer on %s without submitting a message", async (platform) => {
+    const onOpenDictation = vi.fn(async () => {});
+    const { sendMock, onStart, typeText } = await mountComposer({ agentId: null, platform, onOpenDictation });
+    await act(async () => microphones()[0]!.props.onPress());
+    expect(onOpenDictation).toHaveBeenCalledTimes(1);
+    expect(onStart).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+    await typeText("Keep my draft");
+    expect(microphones()).toHaveLength(0);
+  });
+
+  it("keeps the composer usable after preparation fails", async () => {
+    const onOpenDictation = vi.fn(async () => { throw new Error("Host offline"); });
+    const { input, typeText } = await mountComposer({ agentId: null, onOpenDictation });
+    await act(async () => microphones()[0]!.props.onPress());
+    expect(JSON.stringify(root!.toJSON())).toContain("Host offline");
+    await typeText("Retry later");
+    expect(input().props.value).toBe("Retry later");
+  });
+
+  it("keeps the original composer when AgentChat isn't available", async () => {
+    await mountComposer({ agentId: null });
+    expect(microphones()).toHaveLength(0);
+  });
 });

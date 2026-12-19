@@ -71,6 +71,8 @@ export interface RowContext {
   quoteMessage?(row: Extract<StreamRow, { kind: "user" | "assistant" }>): void;
   bookmarkMessage?(row: Extract<StreamRow, { kind: "user" | "assistant" }>, saved: boolean): void;
   bookmarkedRows?: ReadonlySet<string>;
+  /** Rows that arrived while the chat was open (they animate in); absent rows were already there. */
+  isNew?(key: string, timestamp: number): boolean;
 }
 
 /** One stream item, laid out like Paseo's StreamItemWrapper (820 wide, 8 inset). */

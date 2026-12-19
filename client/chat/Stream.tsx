@@ -354,6 +354,13 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
 
   // ---------------------------------------------------------------- rows
 
+  // Rows already there when the history first shows stay still; later ones animate in.
+  const seenKeys = useRef<Set<string> | null>(null);
+  if (seenKeys.current === null && !chat.loading && chat.agent) seenKeys.current = new Set(layout.items.map((item) => item.row.key));
+  // Older pages loaded later are history too: only rows newer than the moment the chat opened count.
+  const openedAt = useRef(Date.now());
+  const isNew = useCallback((key: string, timestamp: number) => seenKeys.current !== null && !seenKeys.current.has(key) && timestamp >= openedAt.current - 5000, []);
+
   const context = useMemo<RowContext>(
     () => ({
       colors,
@@ -379,8 +386,9 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       forkMessage: onFork,
       bookmarkMessage: onBookmark,
       bookmarkedRows,
+      isNew,
     }),
-    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, onOpenInPaseo, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, bookmarkHighlight],
+    [isNew, colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, onOpenInPaseo, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, bookmarkHighlight],
   );
 
   // A bot that reads its replies aloud reads each one as it finishes, while its chat is open.
@@ -400,7 +408,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   const auxiliary = (
     <View>
       {messages ? (
-        running || waitingOn > 0 ? <TypingBubble palette={palette} name={botName} compact={compact} /> : <View style={{ height: 10 }} />
+        running || waitingOn > 0 ? <TypingBubble palette={palette} name={botName} compact={compact} flipped={inverted} /> : <View style={{ height: 10 }} />
       ) : running ? (
         <WorkingIndicator colors={colors} startedAt={chat.agent?.activeTurn?.startedAt} />
       ) : (

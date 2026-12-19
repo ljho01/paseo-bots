@@ -112,6 +112,8 @@ interface ComposerProps {
   forkId?: string;
   onOpenInPaseo?(): void;
   onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
+  /** Opens Paseo dictation for this chat (messenger variant; drafts go through `onOpenDictation`). */
+  onDictate?(): void;
   /** `"messages"`: a messenger's input bar (round +, pill field, blue send) without agent controls. */
   variant?: "card" | "messages";
 }
@@ -160,6 +162,7 @@ function ChatComposer({
   onOpenInPaseo,
   onClientCommand,
   variant = "card",
+  onDictate,
   draftKey,
 }: ComposerProps & { draftKey: string }) {
   const messages = variant === "messages";
@@ -825,9 +828,9 @@ function ChatComposer({
                     <Pressable accessibilityRole="button" accessibilityLabel={stopping ? t("composer.cancelingAgent") : t("composer.stopAgent")} {...tooltip(t("composer.stopAgent"))} disabled={stopping} onPress={() => void stop()} style={{ width: 28, height: 28, borderRadius: 14, alignItems: "center", justifyContent: "center", backgroundColor: palette.dark ? "#3A3A3C" : "#E5E5EA" }}>
                       {stopping ? <ActivityIndicator size="small" color={palette.meta} /> : <View style={{ width: 10, height: 10, borderRadius: 2, backgroundColor: palette.dark ? "#FFFFFF" : "#000000" }} />}
                     </Pressable>
-                  ) : onOpenDictation && agentId === null && !loading ? (
-                    <Pressable accessibilityRole="button" accessibilityLabel={t("composer.openDictation")} {...tooltip(t("composer.openDictation"))} disabled={!host.api} onPress={() => void openDictation()} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
-                      <Icon name="Mic" size={18} color={palette.meta} />
+                  ) : (agentId ? onDictate : onOpenDictation) && !loading ? (
+                    <Pressable testID="messages-mic" accessibilityRole="button" accessibilityLabel={t("messages.dictate")} {...tooltip(t("messages.dictate"))} disabled={!host.api} onPress={() => (agentId ? onDictate?.() : void openDictation())} style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center" }}>
+                      <Icon name="Mic" size={19} color={palette.meta} />
                     </Pressable>
                   ) : <View style={{ width: 4, height: 28 }} />}
                 </View>

@@ -17,6 +17,7 @@ import { RowContent, type RowContext } from "../stream/rows";
 import type { StreamLayoutItem, StreamRow } from "../stream/model";
 import { imageSource, separatorLabel, splitMessage, type BubbleMeta, type MessagePart } from "./model";
 import { messagePalette, type MessagePalette } from "./palette";
+import { Entrance, useReducedMotion } from "./motion";
 
 export { messagePalette, type MessagePalette };
 
@@ -47,7 +48,14 @@ export const MessageRow = memo(function MessageRow({ item, context, palette }: M
     <View ref={ref} style={{ width: "100%", maxWidth: 980, alignSelf: "center", paddingHorizontal: context.compact ? 4 : 12, marginBottom: item.gapBelow, opacity: 1 }}>
       {bubble.separator !== null ? <TimeSeparator at={bubble.separator} palette={palette} /> : null}
       <View style={highlighted ? { borderRadius: 20, backgroundColor: context.colors.surface2 } : undefined}>
-        <RowBody row={item.row} bubble={bubble} context={context} palette={palette} />
+        <Entrance
+          kind={item.row.kind === "user" ? "send" : "reply"}
+          active={bubble.side !== "center" && (context.isNew?.(item.row.key, item.row.timestamp) ?? false)}
+          flipped={context.platform !== "web"}
+          origin={bubble.side === "out" ? "right" : "left"}
+        >
+          <RowBody row={item.row} bubble={bubble} context={context} palette={palette} />
+        </Entrance>
       </View>
       {bubble.receipt ? (
         <Text style={{ alignSelf: "flex-end", marginTop: 3, marginRight: 6, fontSize: ui(11), color: palette.meta }}>
@@ -180,20 +188,27 @@ function TimeSeparator({ at, palette }: { at: number; palette: MessagePalette })
 }
 
 /** Messages' typing indicator: three pulsing dots in a grey bubble with the small trailing circles. */
-export function TypingBubble({ palette, name, compact }: { palette: MessagePalette; name: string; compact: boolean }) {
+export function TypingBubble({ palette, name, compact, flipped = false }: { palette: MessagePalette; name: string; compact: boolean; flipped?: boolean }) {
   const t = useStrings(chatStrings);
+  const reduced = useReducedMotion();
   const phase = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    const loop = Animated.loop(Animated.timing(phase, { toValue: 3, duration: 1200, useNativeDriver: Platform.OS !== "web" }));
+    if (reduced) return;
+    const loop = Animated.loop(Animated.timing(phase, { toValue: 3, duration: 1350, useNativeDriver: Platform.OS !== "web" }));
     loop.start();
     return () => loop.stop();
-  }, [phase]);
+  }, [phase, reduced]);
+  // Each dot in turn brightens and lifts a little, like Messages.
   const dot = (index: number) => {
-    const opacity = phase.interpolate({ inputRange: [0, index, index + 0.5, index + 1, 3], outputRange: [0.35, 0.35, 1, 0.35, 0.35], extrapolate: "clamp" });
-    return <Animated.View key={index} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.dots, opacity }} />;
+    const range = { inputRange: [0, index, index + 0.5, index + 1, 3], extrapolate: "clamp" as const };
+    const opacity = reduced ? 0.6 : phase.interpolate({ ...range, outputRange: [0.35, 0.35, 1, 0.35, 0.35] });
+    const translateY = reduced ? 0 : phase.interpolate({ ...range, outputRange: [0, 0, -2.5, 0, 0] });
+    const scale = reduced ? 1 : phase.interpolate({ ...range, outputRange: [1, 1, 1.15, 1, 1] });
+    return <Animated.View key={index} style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: palette.dots, opacity, transform: [{ translateY }, { scale }] }} />;
   };
   return (
     <View accessibilityRole="text" accessibilityLabel={t("messages.typing", { name })} testID="typing-indicator" style={{ width: "100%", maxWidth: 980, alignSelf: "center", paddingHorizontal: compact ? 4 : 12, paddingTop: 10, paddingBottom: 14 }}>
+      <Entrance kind="pop" active origin="left" flipped={flipped}>
       <View style={{ marginLeft: 8, alignSelf: "flex-start" }}>
         <View style={{ position: "absolute", left: -3, bottom: -3, width: 12, height: 12, borderRadius: 6, backgroundColor: palette.incoming }} />
         <View style={{ position: "absolute", left: -9, bottom: -9, width: 6, height: 6, borderRadius: 3, backgroundColor: palette.incoming }} />
@@ -201,6 +216,7 @@ export function TypingBubble({ palette, name, compact }: { palette: MessagePalet
           {[0, 1, 2].map(dot)}
         </View>
       </View>
+      </Entrance>
     </View>
   );
 }

@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { AgentChat, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View, type LayoutRectangle } from "react-native";
+import { Modal, Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { toWire } from "../shared/attachments";
 import type { Bot } from "../shared/bot";
 import { displayTitle } from "../shared/chat";
@@ -10,7 +10,9 @@ import { Avatar } from "./Avatar";
 import { Composer } from "./chat/Composer";
 import { DriftNotice, type ChatDriftNotice } from "./chat/DriftNotice";
 import { ChatStream } from "./chat/Stream";
-import { messagePalette } from "./chat/messages/palette";
+import { messagePalette, type MessagePalette } from "./chat/messages/palette";
+import { chatStrings } from "./i18n/chat";
+import { homeIndicatorInset } from "./keyboard";
 import { SubagentsTrack } from "./chat/SubagentsTrack";
 import { useAgentStepsLevel } from "./chat/stream/steps-preference";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
@@ -21,7 +23,7 @@ import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/l
 import { useChatSubagents, type BotHost } from "./data";
 import { errorText, nativeTokens } from "./native";
 import { ui } from "./typography";
-import { measureAnchor } from "./ui/Menu";
+import { measureAnchor, useMenu } from "./ui/Menu";
 import { listenForFind } from "./web";
 import type { ChatState } from "./useChat";
 import { HeaderButton } from "./ui/HeaderButton";
@@ -88,6 +90,37 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
+/** The bot whose new chat should open dictation once it exists. */
+let pendingDictation: string | null = null;
+
+/** Paseo's composer for this chat in a bottom sheet, for its microphone and transcription. */
+function DictationSheet({ palette, agentId, hostId, compact, onClose }: { palette: MessagePalette; agentId: string; hostId: string; compact: boolean; onClose(): void }) {
+  const m = useStrings(chatStrings);
+  return (
+    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
+      <Pressable accessibilityLabel={m("messages.close")} onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.25)" }} />
+      <View testID="dictation-sheet" style={{ height: compact ? 300 : 290, width: "100%", maxWidth: 760, alignSelf: "center", borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: "hidden", backgroundColor: palette.background, paddingBottom: compact ? homeIndicatorInset() : 0 }}>
+        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, gap: 8 }}>
+          <Icon name="Mic" size={15} color={palette.outgoing} />
+          <View style={{ flex: 1 }}>
+            <Text style={{ fontSize: ui(14), fontWeight: "600", color: palette.dark ? "#FFFFFF" : "#000000" }}>{m("messages.dictation")}</Text>
+            <Text style={{ fontSize: ui(12), color: palette.meta }}>{m("messages.dictationHint")}</Text>
+          </View>
+          <Pressable accessibilityRole="button" accessibilityLabel={m("messages.close")} onPress={onClose} style={{ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: palette.incoming }}>
+            <Icon name="X" size={15} color={palette.meta} />
+          </Pressable>
+        </View>
+        {/* Paseo's chat fills its parent; a tall chat anchored to the bottom of a short window shows its composer. */}
+        <View style={{ flex: 1, overflow: "hidden" }}>
+          <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 720 }}>
+            <AgentChat testID="bots-dictation-chat" agentId={agentId} hostId={hostId} composer={{ controls: "all" }} />
+          </View>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onOpenDictation, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
@@ -121,10 +154,31 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
 
   // Bot chats read like a messenger; Paseo's own chat view (menu option) keeps every step.
   const palette = messagePalette(colors);
+  // Dictation is Paseo's own (its composer's microphone, e807a9e): a sheet with Paseo's
+  // composer for this chat. A draft first becomes a chat without a message, then the sheet opens.
+  const dictationAvailable = host.online && typeof AgentChat === "function";
+  const [dictating, setDictating] = useState(false);
+  const dictateDraft = async () => {
+    pendingDictation = bot.id;
+    try { await onOpenDictation?.(); } catch (error) { pendingDictation = null; throw error; }
+  };
+  useEffect(() => {
+    if (chatId && pendingDictation === bot.id) {
+      pendingDictation = null;
+      setDictating(true);
+    }
+  }, [chatId, bot.id]);
+  // Sending from the sheet starts a turn: the sheet steps aside for the reply.
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (running && !wasRunning.current) setDictating(false);
+    wasRunning.current = running;
+  }, [running]);
   return (
-    <View style={{ flex: 1, backgroundColor: useNative ? colors.surface0 : palette.background }}>
+    <View style={{ flex: 1, position: "relative", backgroundColor: useNative ? colors.surface0 : palette.background }}>
       <Header
         colors={colors}
+        palette={palette}
         hostHeader={hostHeader}
         title={title}
         subtitle={bot.name}
@@ -185,12 +239,14 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         layout={layout}
         keyboardOpen={keyboardOpen}
         onStart={onStart}
-        onOpenDictation={nativeAvailable && !chatId ? onOpenDictation : undefined}
+        onOpenDictation={dictationAvailable && !chatId && onOpenDictation ? dictateDraft : undefined}
+        onDictate={dictationAvailable && chatId ? () => setDictating(true) : undefined}
         forkId={forkId}
         onOpenInPaseo={onOpenInPaseo}
         onClientCommand={onClientCommand}
       />
       </>}
+      {dictating && chatId && !useNative ? <DictationSheet palette={palette} agentId={chatId} hostId={host.key} compact={layout.compact} onClose={() => setDictating(false)} /> : null}
       {bookmarksOpen ? <BookmarksSheet colors={colors} botName={bot.name} bookmarks={saved.bookmarks} onOpen={openBookmark} onRemove={(bookmark) => void saved.change(bookmark, false)} onClose={() => setBookmarksOpen(false)} /> : null}
     </View>
   );
@@ -200,14 +256,14 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
 
 interface HeaderProps {
   colors: Colors;
+  palette: MessagePalette;
   title: string;
   subtitle: string;
-  /** Host label when the bot runs on another host (Paseo shows it as a badge in the subtitle). */
+  /** Host label when the bot runs on another host. */
   hostBadge: string | null;
   compact: boolean;
   panelOpen: boolean;
   hostHeader?: boolean;
-  /** The bot's picture for the phone toolbar, where Paseo's header already names the chat. */
   avatar?: Bot["avatar"];
   onBack?(): void;
   onMenu(anchor: LayoutRectangle | null): void;
@@ -217,97 +273,85 @@ interface HeaderProps {
   onBookmarks?(): void;
 }
 
-// Paseo's workspace header (components/headers/screen-header.tsx, workspace-screen.tsx):
-// 36 high on desktop with the title (weight 300) and project name inline; 56 on phones
-// with the title (weight 400) over a 12pt subtitle row. Icon buttons are 26 (desktop) or
-// 32 (phones) with 16pt glyphs; the back arrow is Paseo's BackHeader (ArrowLeft 20, 44pt box).
-function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack, onMenu, onTogglePanel, onFind, onBookmarks, hostHeader, avatar }: HeaderProps) {
+/**
+ * One header, like Messages: back on the left, the bot's picture and name in the middle
+ * (opening its settings, like a contact card), the few actions on the right. On phones
+ * Paseo's own header already leads back and names the chat, so the bot sits there as a
+ * single floating picture that opens the chat's options instead of a second bar.
+ */
+function Header({ colors, palette, title, subtitle, hostBadge, compact, panelOpen, onBack, onMenu, onTogglePanel, onFind, onBookmarks, hostHeader, avatar }: HeaderProps) {
   const t = useStrings(surfaceStrings);
-  const tokens = nativeTokens(colors);
+  const m = useStrings(chatStrings);
+  const menu = useMenu();
   const menuButton = useRef<View>(null);
   const openMenu = () => void measureAnchor(menuButton).then(onMenu);
-  const separator = <Text style={{ fontSize: ui(12), color: tokens.foregroundExtraMuted }}> · </Text>;
+  const ink = palette.dark ? "#FFFFFF" : "#000000";
   if (compact && hostHeader) {
-    // Paseo's header above names the chat and leads back; this toolbar is the bot and its actions,
-    // with Paseo's 44pt touch targets. The bot opens its settings, like a contact in a messenger.
+    const openOptions = () => void measureAnchor(menuButton).then((anchor) => {
+      if (!menu.provided || !anchor) return onTogglePanel();
+      menu.open({
+        anchor,
+        align: "end",
+        width: 220,
+        title: m("messages.botMenu"),
+        entries: [
+          { label: m("messages.settings"), icon: "UserRound", onSelect: onTogglePanel },
+          ...(onFind ? [{ label: m("messages.find"), icon: "Search", onSelect: onFind }] : []),
+          ...(onBookmarks ? [{ label: m("messages.saved"), icon: "Bookmark", onSelect: onBookmarks }] : []),
+          { label: m("messages.more"), icon: "Ellipsis", onSelect: () => onMenu(anchor) },
+        ],
+      });
+    });
     return (
-      <View style={{ height: 48, flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: onBack ? 4 : 8, paddingRight: 4, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface0 }}>
-        {onBack ? <HeaderButton colors={colors} compact touch icon="ArrowLeft" label={t("chat.backToBots")} onPress={onBack} /> : null}
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={t("chat.showSettings")}
-          onPress={onTogglePanel}
-          style={({ pressed }) => ({ flexShrink: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 8, borderRadius: 8, backgroundColor: pressed ? tokens.interactionHighlight : "transparent" })}
-        >
-          {avatar ? <Avatar avatar={avatar} size={26} /> : null}
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(15), fontWeight: "500", color: colors.foreground }}>
-            {subtitle}
-            {hostBadge ? <Text style={{ fontWeight: "400", color: colors.foregroundMuted }}>{` · ${hostBadge}`}</Text> : null}
-          </Text>
-          <Icon name="ChevronRight" size={16} color={colors.foregroundMuted} />
-        </Pressable>
-        <View style={{ flex: 1 }} />
-        {onFind ? <HeaderButton colors={colors} compact touch icon="Search" label={t("chat.find")} onPress={onFind} /> : null}
-        {onBookmarks ? <HeaderButton colors={colors} compact touch icon="Bookmark" label={t("chat.saved")} onPress={onBookmarks} /> : null}
+      <View pointerEvents="box-none" style={{ position: "absolute", top: 8, right: 10, zIndex: 30 }}>
         <View ref={menuButton} collapsable={false}>
-          <HeaderButton colors={colors} compact touch icon="Ellipsis" label={t("chat.botActions")} onPress={openMenu} />
+          <Pressable
+            testID="chat-contact"
+            accessibilityRole="button"
+            accessibilityLabel={`${subtitle}, ${m("messages.botMenu")}`}
+            onPress={openOptions}
+            style={({ pressed }) => ({ width: 40, height: 40, borderRadius: 20, alignItems: "center", justifyContent: "center", backgroundColor: palette.dark ? "rgba(38,38,41,0.92)" : "rgba(255,255,255,0.92)", borderWidth: 1, borderColor: palette.hairline, opacity: pressed ? 0.7 : 1, shadowColor: "#000", shadowOpacity: 0.12, shadowRadius: 8, shadowOffset: { width: 0, height: 2 }, elevation: 3 })}
+          >
+            {avatar ? <Avatar avatar={avatar} size={30} /> : <Icon name="UserRound" size={18} color={palette.meta} />}
+          </Pressable>
         </View>
       </View>
     );
   }
   return (
-    <View style={{ height: compact ? (hostHeader ? 44 : 56) : 36, flexDirection: "row", alignItems: "center", gap: compact ? 4 : 8, paddingHorizontal: compact ? (hostHeader ? 12 : 4) : 12, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface0 }}>
-      {onBack && !hostHeader ? (
+    <View testID="chat-header" style={{ height: compact ? 58 : 54, flexDirection: "row", alignItems: "center", paddingHorizontal: compact ? 4 : 10, borderBottomWidth: 1, borderBottomColor: palette.hairline, backgroundColor: palette.background }}>
+      {/* The contact sits in the middle of the whole bar, whatever the sides hold. */}
+      <View pointerEvents="box-none" style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, alignItems: "center", justifyContent: "center" }}>
         <Pressable
+          testID="chat-contact"
           accessibilityRole="button"
-          accessibilityLabel={t("chat.backToBots")}
-          onPress={onBack}
-          style={({ pressed }) => ({ padding: compact ? 12 : 8, borderRadius: 8, backgroundColor: pressed ? tokens.interactionHighlight : "transparent" })}
+          accessibilityLabel={`${subtitle}, ${t("chat.showSettings")}`}
+          accessibilityHint={title}
+          onPress={onTogglePanel}
+          style={({ pressed }) => ({ alignItems: "center", gap: 2, paddingHorizontal: 10, paddingVertical: 2, borderRadius: 10, opacity: pressed ? 0.6 : 1, maxWidth: "46%" })}
         >
-          <Icon name="ArrowLeft" size={20} color={colors.foregroundMuted} />
-        </Pressable>
-      ) : null}
-      {compact ? (
-        <View style={{ flexShrink: 1, gap: 2 }}>
-          <Text numberOfLines={1} style={{ fontSize: ui(14), fontWeight: "400", color: colors.foreground }}>
-            {title}
-          </Text>
-          {hostHeader ? null : <Text numberOfLines={1} style={{ fontSize: ui(12), color: colors.foregroundMuted }}>
-            {subtitle}
-            {hostBadge ? separator : null}
-            {hostBadge}
-          </Text>}
-        </View>
-      ) : (
-        <>
-          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(14), fontWeight: "300", color: colors.foreground }}>
-            {title}
-          </Text>
-          {subtitle !== title ? (
-            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(14), color: colors.foregroundMuted }}>
+          {avatar ? <Avatar avatar={avatar} size={compact ? 30 : 28} /> : null}
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 2, maxWidth: "100%" }}>
+            <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(11.5), fontWeight: "500", color: ink }}>
               {subtitle}
-              {hostBadge ? ` · ${hostBadge}` : ""}
+              {hostBadge ? <Text style={{ color: palette.meta }}>{` · ${hostBadge}`}</Text> : null}
             </Text>
-          ) : null}
-        </>
-      )}
-      {compact ? null : (
+            <Icon name="ChevronRight" size={11} color={palette.meta} />
+          </View>
+        </Pressable>
+      </View>
+      <View style={{ flexDirection: "row", alignItems: "center" }}>
+        {onBack && !hostHeader ? <HeaderButton colors={colors} compact={compact} touch={compact} icon="ChevronLeft" label={t("chat.backToBots")} onPress={onBack} /> : null}
+      </View>
+      <View style={{ flex: 1 }} pointerEvents="none" />
+      <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end" }}>
+        {onFind ? <HeaderButton colors={colors} compact={compact} touch={compact} icon="Search" label={t("chat.find")} onPress={onFind} /> : null}
+        {onBookmarks && !compact ? <HeaderButton colors={colors} compact={compact} icon="Bookmark" label={t("chat.saved")} onPress={onBookmarks} /> : null}
         <View ref={menuButton} collapsable={false}>
-          <HeaderButton colors={colors} compact={false} icon="Ellipsis" label={t("chat.botActions")} onPress={openMenu} />
+          <HeaderButton colors={colors} compact={compact} touch={compact} icon="Ellipsis" label={t("chat.botActions")} onPress={openMenu} />
         </View>
-      )}
-      <View style={{ flex: 1 }} />
-      {compact ? (
-        <View ref={menuButton} collapsable={false}>
-          <HeaderButton colors={colors} compact icon="Ellipsis" label={t("chat.botActions")} onPress={openMenu} />
-        </View>
-      ) : null}
-      {onFind ? <HeaderButton colors={colors} compact={compact} icon="Search" label={t("chat.find")} onPress={onFind} /> : null}
-      {onBookmarks ? <HeaderButton colors={colors} compact={compact} icon="Bookmark" label={t("chat.saved")} onPress={onBookmarks} /> : null}
-      {/* On desktop the open panel owns its close button, so the toggle hides (workspace-explorer-toggle.tsx). */}
-      {compact || !panelOpen ? (
-        <HeaderButton colors={colors} compact={compact} icon="PanelRight" label={t("chat.showSettings")} expanded={panelOpen} onPress={onTogglePanel} />
-      ) : null}
+        {!compact && !panelOpen ? <HeaderButton colors={colors} compact={false} icon="PanelRight" label={t("chat.showSettings")} expanded={panelOpen} onPress={onTogglePanel} /> : null}
+      </View>
     </View>
   );
 }

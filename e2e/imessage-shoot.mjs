@@ -89,7 +89,9 @@ try {
     ],
   }]);
   await send("이번 주 진행 상황도 보여줘");
-  await page.waitForTimeout(700);
+  await page.waitForTimeout(90);
+  await shot("desktop-sending");
+  await page.waitForTimeout(610);
   await shot("desktop-working");
   await page.waitForTimeout(6000);
   await shot("desktop-light");
@@ -102,9 +104,9 @@ try {
   // Tap the screenshot: it opens full screen.
   const bubble = visible(page.getByTestId("image-bubble"));
   if (await bubble.count()) {
-    await bubble.scrollIntoViewIfNeeded();
-    await page.waitForTimeout(500);
-    await bubble.click();
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try { await visible(page.getByTestId("image-bubble")).click({ timeout: 5000 }); break; } catch { await page.waitForTimeout(800); }
+    }
     await page.waitForTimeout(1200);
     console.log("viewer after click:", await page.getByTestId("media-viewer").count());
     await shot("desktop-image-open");
@@ -132,9 +134,21 @@ try {
     await open.first().click({ timeout: 15_000 });
     await page.waitForTimeout(1500);
     await shot("phone-visual-open");
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(800);
   }
   const body = await page.locator("body").innerText();
   console.log("directive text visible:", body.includes("visualize"), "| path visible:", body.includes(chart) || body.includes(image));
+  // Paseo's dictation from the messenger's microphone (its sheet is Paseo's own chat, outside this check): a sheet with Paseo's composer.
+  const viewer = page.getByRole("button", { name: "Close", exact: true }).filter({ visible: true });
+  if (await viewer.count()) { await viewer.first().click(); await page.waitForTimeout(600); }
+  const mic = page.getByTestId("messages-mic").filter({ visible: true });
+  console.log("mic visible:", await mic.count());
+  if (await mic.count()) {
+    await mic.first().click();
+    await page.waitForTimeout(2500);
+    await shot("phone-dictation");
+  }
   if (keep) console.log(`kept: http://${host}/ (agent ${agentId})`);
 } catch (error) {
   await shot("failure");

@@ -137,8 +137,7 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(800);
   }
-  // Paseo's composer window holds Paseo's own chat out of sight; leave it out of the check.
-  const body = await page.evaluate(() => { const copy = document.body.cloneNode(true); copy.querySelectorAll('[data-testid="paseo-composer"]').forEach((node) => node.remove()); return copy.textContent; });
+  const body = await page.locator("body").innerText();
   console.log("directive text visible:", body.includes("visualize"), "| path visible:", body.includes(chart) || body.includes(image));
   if (keep) console.log(`kept: http://${host}/ (agent ${agentId})`);
 } catch (error) {

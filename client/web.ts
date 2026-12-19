@@ -1384,39 +1384,3 @@ export function listenForSidebarChatReorder(
   };
 }
 
-// ---------------------------------------------------------------- Paseo's composer
-
-interface MeasuredNode {
-  parentElement: MeasuredNode | null;
-  previousElementSibling: MeasuredNode | null;
-  scrollHeight: number;
-  querySelector(selector: string): MeasuredNode | null;
-}
-
-/**
- * Height of the composer inside Paseo's AgentChat (web): the box around its text field that
- * sits after the conversation (the highest ancestor with an earlier sibling), at its natural
- * height. Reported whenever it changes (the field grows, attachments come and go).
- */
-export function watchAgentComposerHeight(ref: unknown, onHeight: (height: number) => void): () => void {
-  const root = domNode(ref) as unknown as MeasuredNode | null;
-  if (!web || !root) return () => {};
-  let last = -1;
-  const measure = () => {
-    const field = root.querySelector("textarea");
-    if (!field) return;
-    let composer: MeasuredNode | null = null;
-    for (let node: MeasuredNode | null = field; node && node !== root; node = node.parentElement) {
-      if (node.previousElementSibling) composer = node;
-    }
-    // A little room for the card's shadow and the outer padding the measured box leaves out.
-    const height = composer ? Math.ceil(composer.scrollHeight) + 8 : 0;
-    if (height > 0 && height !== last) {
-      last = height;
-      onHeight(height);
-    }
-  };
-  measure();
-  const timer = setInterval(measure, 250);
-  return () => clearInterval(timer);
-}

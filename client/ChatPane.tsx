@@ -23,7 +23,7 @@ import { useChatSubagents, type BotHost } from "./data";
 import { errorText, nativeTokens } from "./native";
 import { ui } from "./typography";
 import { measureAnchor, useMenu } from "./ui/Menu";
-import { listenForFind, watchAgentComposerHeight } from "./web";
+import { listenForFind } from "./web";
 import type { ChatState } from "./useChat";
 import { HeaderButton } from "./ui/HeaderButton";
 import { useStrings } from "./i18n";
@@ -89,30 +89,13 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-// Paseo's own composer (its microphone, model and thinking pickers, slash commands): AgentChat's,
-// in a window as tall as the composer under the messenger's bubbles. Its conversation stays
-// out of sight; a chat with nothing but a composer keeps its list at zero height.
-const NATIVE_COMPOSER_HEIGHT = 128;
-
-function PaseoComposer({ agentId, hostId, platform }: { agentId: string; hostId: string; platform: "ios" | "android" | "web" }) {
-  const ref = useRef<View>(null);
-  const [height, setHeight] = useState(platform === "web" ? 140 : NATIVE_COMPOSER_HEIGHT);
-  useEffect(() => (platform === "web" ? watchAgentComposerHeight(ref.current, setHeight) : undefined), [platform, agentId]);
-  return (
-    <View ref={ref} testID="paseo-composer" collapsable={false} style={{ height, overflow: "hidden" }}>
-      <AgentChat testID="bots-paseo-composer" key={agentId} agentId={agentId} hostId={hostId} composer={{ controls: "all" }} />
-    </View>
-  );
-}
-
 export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onOpenDictation, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
   const title = chatId ? displayTitle(chat.agent?.title) : t("chat.newChat");
-  const agentChatAvailable = host.online && typeof AgentChat === "function";
-  const nativeAvailable = nativeChat && agentChatAvailable;
+  const nativeAvailable = nativeChat && host.online && typeof AgentChat === "function";
   const useNative = nativeAvailable && !!chatId;
   const canFind = !useNative && chatId !== null && !empty;
   const toast = useToast();
@@ -122,7 +105,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
   useEffect(() => { takeBookmarkReveal(host.key, bot.id, chatId); }, [host.key, bot.id, chatId]);
   const [findOpen, setFindOpen] = useState(false);
   const draftStore = useDraftStore();
-  const [stepsLevel, setStepsLevel] = useAgentStepsLevel();
+  const [stepsLevel] = useAgentStepsLevel();
   useEffect(() => setFindOpen(false), [chatId]);
   // ⌘F / Ctrl+F finds in the open chat on the desktop.
   useEffect(() => (canFind ? listenForFind(() => setFindOpen(true)) : undefined), [canFind]);
@@ -189,7 +172,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         />
       ) : null}
       {drift && chatId ? <DriftNotice key={`${chatId}:${drift.provider}:${drift.setup}`} colors={colors} drift={drift} onNewChat={onNewChat} /> : null}
-      {chatId && agentChatAvailable ? <PaseoComposer agentId={chatId} hostId={host.key} platform={layout.platform} /> : <Composer
+      <Composer
         colors={colors}
         bot={bot}
         host={host}
@@ -199,17 +182,15 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         draftOverride={draftOverride}
         onDraftOverride={onDraftOverride}
         onConfigureChat={onConfigureChat}
-        stepsLevel={stepsLevel}
-        onStepsLevelChange={setStepsLevel}
         running={running}
         layout={layout}
         keyboardOpen={keyboardOpen}
         onStart={onStart}
-        onOpenDictation={agentChatAvailable && !chatId ? onOpenDictation : undefined}
+        onOpenDictation={nativeAvailable && !chatId ? onOpenDictation : undefined}
         forkId={forkId}
         onOpenInPaseo={onOpenInPaseo}
         onClientCommand={onClientCommand}
-      />}
+      />
       </>}
       {bookmarksOpen ? <BookmarksSheet colors={colors} botName={bot.name} bookmarks={saved.bookmarks} onOpen={openBookmark} onRemove={(bookmark) => void saved.change(bookmark, false)} onClose={() => setBookmarksOpen(false)} /> : null}
     </View>

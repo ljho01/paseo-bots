@@ -137,18 +137,9 @@ try {
     await page.keyboard.press("Escape");
     await page.waitForTimeout(800);
   }
-  const body = await page.locator("body").innerText();
+  // Paseo's composer window holds Paseo's own chat out of sight; leave it out of the check.
+  const body = await page.evaluate(() => { const copy = document.body.cloneNode(true); copy.querySelectorAll('[data-testid="paseo-composer"]').forEach((node) => node.remove()); return copy.textContent; });
   console.log("directive text visible:", body.includes("visualize"), "| path visible:", body.includes(chart) || body.includes(image));
-  // Paseo's dictation from the messenger's microphone (its sheet is Paseo's own chat, outside this check): a sheet with Paseo's composer.
-  const viewer = page.getByRole("button", { name: "Close", exact: true }).filter({ visible: true });
-  if (await viewer.count()) { await viewer.first().click(); await page.waitForTimeout(600); }
-  const mic = page.getByTestId("messages-mic").filter({ visible: true });
-  console.log("mic visible:", await mic.count());
-  if (await mic.count()) {
-    await mic.first().click();
-    await page.waitForTimeout(2500);
-    await shot("phone-dictation");
-  }
   if (keep) console.log(`kept: http://${host}/ (agent ${agentId})`);
 } catch (error) {
   await shot("failure");

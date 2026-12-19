@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { AgentChat, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
-import { Modal, Pressable, Text, View, type LayoutRectangle } from "react-native";
+import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { toWire } from "../shared/attachments";
 import type { Bot } from "../shared/bot";
 import { displayTitle } from "../shared/chat";
@@ -12,7 +12,6 @@ import { DriftNotice, type ChatDriftNotice } from "./chat/DriftNotice";
 import { ChatStream } from "./chat/Stream";
 import { messagePalette, type MessagePalette } from "./chat/messages/palette";
 import { chatStrings } from "./i18n/chat";
-import { homeIndicatorInset } from "./keyboard";
 import { SubagentsTrack } from "./chat/SubagentsTrack";
 import { useAgentStepsLevel } from "./chat/stream/steps-preference";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
@@ -24,7 +23,7 @@ import { useChatSubagents, type BotHost } from "./data";
 import { errorText, nativeTokens } from "./native";
 import { ui } from "./typography";
 import { measureAnchor, useMenu } from "./ui/Menu";
-import { listenForFind } from "./web";
+import { listenForFind, watchAgentComposerHeight } from "./web";
 import type { ChatState } from "./useChat";
 import { HeaderButton } from "./ui/HeaderButton";
 import { useStrings } from "./i18n";
@@ -90,34 +89,19 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-/** The bot whose new chat should open dictation once it exists. */
-let pendingDictation: string | null = null;
+// Paseo's own composer (its microphone, model and thinking pickers, slash commands): AgentChat's,
+// in a window as tall as the composer under the messenger's bubbles. Its conversation stays
+// out of sight; a chat with nothing but a composer keeps its list at zero height.
+const NATIVE_COMPOSER_HEIGHT = 128;
 
-/** Paseo's composer for this chat in a bottom sheet, for its microphone and transcription. */
-function DictationSheet({ palette, agentId, hostId, compact, onClose }: { palette: MessagePalette; agentId: string; hostId: string; compact: boolean; onClose(): void }) {
-  const m = useStrings(chatStrings);
+function PaseoComposer({ agentId, hostId, platform }: { agentId: string; hostId: string; platform: "ios" | "android" | "web" }) {
+  const ref = useRef<View>(null);
+  const [height, setHeight] = useState(platform === "web" ? 140 : NATIVE_COMPOSER_HEIGHT);
+  useEffect(() => (platform === "web" ? watchAgentComposerHeight(ref.current, setHeight) : undefined), [platform, agentId]);
   return (
-    <Modal visible transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable accessibilityLabel={m("messages.close")} onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.25)" }} />
-      <View testID="dictation-sheet" style={{ height: compact ? 300 : 290, width: "100%", maxWidth: 760, alignSelf: "center", borderTopLeftRadius: 16, borderTopRightRadius: 16, overflow: "hidden", backgroundColor: palette.background, paddingBottom: compact ? homeIndicatorInset() : 0 }}>
-        <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 16, paddingTop: 10, paddingBottom: 6, gap: 8 }}>
-          <Icon name="Mic" size={15} color={palette.outgoing} />
-          <View style={{ flex: 1 }}>
-            <Text style={{ fontSize: ui(14), fontWeight: "600", color: palette.dark ? "#FFFFFF" : "#000000" }}>{m("messages.dictation")}</Text>
-            <Text style={{ fontSize: ui(12), color: palette.meta }}>{m("messages.dictationHint")}</Text>
-          </View>
-          <Pressable accessibilityRole="button" accessibilityLabel={m("messages.close")} onPress={onClose} style={{ width: 30, height: 30, borderRadius: 15, alignItems: "center", justifyContent: "center", backgroundColor: palette.incoming }}>
-            <Icon name="X" size={15} color={palette.meta} />
-          </Pressable>
-        </View>
-        {/* Paseo's chat fills its parent; a tall chat anchored to the bottom of a short window shows its composer. */}
-        <View style={{ flex: 1, overflow: "hidden" }}>
-          <View style={{ position: "absolute", left: 0, right: 0, bottom: 0, height: 720 }}>
-            <AgentChat testID="bots-dictation-chat" agentId={agentId} hostId={hostId} composer={{ controls: "all" }} />
-          </View>
-        </View>
-      </View>
-    </Modal>
+    <View ref={ref} testID="paseo-composer" collapsable={false} style={{ height, overflow: "hidden" }}>
+      <AgentChat testID="bots-paseo-composer" key={agentId} agentId={agentId} hostId={hostId} composer={{ controls: "all" }} />
+    </View>
   );
 }
 
@@ -127,7 +111,8 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
   const title = chatId ? displayTitle(chat.agent?.title) : t("chat.newChat");
-  const nativeAvailable = nativeChat && host.online && typeof AgentChat === "function";
+  const agentChatAvailable = host.online && typeof AgentChat === "function";
+  const nativeAvailable = nativeChat && agentChatAvailable;
   const useNative = nativeAvailable && !!chatId;
   const canFind = !useNative && chatId !== null && !empty;
   const toast = useToast();
@@ -137,7 +122,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
   useEffect(() => { takeBookmarkReveal(host.key, bot.id, chatId); }, [host.key, bot.id, chatId]);
   const [findOpen, setFindOpen] = useState(false);
   const draftStore = useDraftStore();
-  const [stepsLevel] = useAgentStepsLevel();
+  const [stepsLevel, setStepsLevel] = useAgentStepsLevel();
   useEffect(() => setFindOpen(false), [chatId]);
   // ⌘F / Ctrl+F finds in the open chat on the desktop.
   useEffect(() => (canFind ? listenForFind(() => setFindOpen(true)) : undefined), [canFind]);
@@ -154,26 +139,6 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
 
   // Bot chats read like a messenger; Paseo's own chat view (menu option) keeps every step.
   const palette = messagePalette(colors);
-  // Dictation is Paseo's own (its composer's microphone, e807a9e): a sheet with Paseo's
-  // composer for this chat. A draft first becomes a chat without a message, then the sheet opens.
-  const dictationAvailable = host.online && typeof AgentChat === "function";
-  const [dictating, setDictating] = useState(false);
-  const dictateDraft = async () => {
-    pendingDictation = bot.id;
-    try { await onOpenDictation?.(); } catch (error) { pendingDictation = null; throw error; }
-  };
-  useEffect(() => {
-    if (chatId && pendingDictation === bot.id) {
-      pendingDictation = null;
-      setDictating(true);
-    }
-  }, [chatId, bot.id]);
-  // Sending from the sheet starts a turn: the sheet steps aside for the reply.
-  const wasRunning = useRef(running);
-  useEffect(() => {
-    if (running && !wasRunning.current) setDictating(false);
-    wasRunning.current = running;
-  }, [running]);
   return (
     <View style={{ flex: 1, position: "relative", backgroundColor: useNative ? colors.surface0 : palette.background }}>
       <Header
@@ -224,7 +189,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         />
       ) : null}
       {drift && chatId ? <DriftNotice key={`${chatId}:${drift.provider}:${drift.setup}`} colors={colors} drift={drift} onNewChat={onNewChat} /> : null}
-      <Composer
+      {chatId && agentChatAvailable ? <PaseoComposer agentId={chatId} hostId={host.key} platform={layout.platform} /> : <Composer
         colors={colors}
         bot={bot}
         host={host}
@@ -234,19 +199,18 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         draftOverride={draftOverride}
         onDraftOverride={onDraftOverride}
         onConfigureChat={onConfigureChat}
-        variant="messages"
+        stepsLevel={stepsLevel}
+        onStepsLevelChange={setStepsLevel}
         running={running}
         layout={layout}
         keyboardOpen={keyboardOpen}
         onStart={onStart}
-        onOpenDictation={dictationAvailable && !chatId && onOpenDictation ? dictateDraft : undefined}
-        onDictate={dictationAvailable && chatId ? () => setDictating(true) : undefined}
+        onOpenDictation={agentChatAvailable && !chatId ? onOpenDictation : undefined}
         forkId={forkId}
         onOpenInPaseo={onOpenInPaseo}
         onClientCommand={onClientCommand}
-      />
+      />}
       </>}
-      {dictating && chatId && !useNative ? <DictationSheet palette={palette} agentId={chatId} hostId={host.key} compact={layout.compact} onClose={() => setDictating(false)} /> : null}
       {bookmarksOpen ? <BookmarksSheet colors={colors} botName={bot.name} bookmarks={saved.bookmarks} onOpen={openBookmark} onRemove={(bookmark) => void saved.change(bookmark, false)} onClose={() => setBookmarksOpen(false)} /> : null}
     </View>
   );

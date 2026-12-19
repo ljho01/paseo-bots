@@ -23,7 +23,7 @@ const env = await startScriptedEnv({
   extraPlugins: [{ source: plugin, id: "paseo-bots" }],
   script: { onExhausted: "repeat", scenarios: { default: [{ text: "안녕하세요! 무엇을 도와드릴까요?" }] } },
   keep,
-  extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, PASEO_WEB_UI_ENABLED: "true" },
+  extraEnv: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, PASEO_WEB_UI_ENABLED: "true", ...(process.env.PASEO_HOSTNAMES ? { PASEO_HOSTNAMES: process.env.PASEO_HOSTNAMES } : {}) },
 });
 const host = env.daemon.host;
 const paseo = (...args) => execFileSync(path.join(bin, "paseo"), ["--host", host, ...args], { encoding: "utf8" });
